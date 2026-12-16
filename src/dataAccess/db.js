@@ -87,6 +87,20 @@ async function getDb() {
       sent_at DATETIME DEFAULT NULL,
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
+
+    CREATE TABLE IF NOT EXISTS health_results (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      campaign_id INTEGER DEFAULT NULL,
+      donation_date TEXT DEFAULT CURRENT_DATE,
+      volume_ml INTEGER DEFAULT 350,
+      blood_pressure TEXT DEFAULT '120/80',
+      hemoglobin REAL DEFAULT 13.5,
+      result_status TEXT DEFAULT 'Đạt tiêu chuẩn',
+      notes TEXT DEFAULT '',
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
   `);
 
   // Dữ liệu mẫu khởi tạo ban đầu
