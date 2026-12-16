@@ -143,10 +143,10 @@
         </div>
       </div>
 
-      <!-- LỊCH SỬ & KẾT QUẢ SAU HIẾN MÁU -->
+      <!-- LỊCH SỬ HIẾN MÁU -->
       <div class="card shadow-sm">
         <div class="card-header bg-white fw-bold text-primary d-flex justify-content-between align-items-center">
-          <span>3. Kết quả sau hiến máu & Thời gian giãn cách</span>
+          <span>3. Lịch sử hiến máu</span>
           <span class="badge bg-info text-dark" id="lastDonationBadge">Chưa có lịch sử hiến máu</span>
         </div>
         <div class="card-body">
@@ -160,6 +160,23 @@
   <script>
     let currentUser = JSON.parse(localStorage.getItem('tnut_user') || 'null');
     let campaignsCache = [];
+
+    function getRegStorageKey(campaignId) {
+      return `tnut_reg_slot_${currentUser?.id}_${campaignId}`;
+    }
+
+    function getSavedSlotId(campaignId) {
+      const val = localStorage.getItem(getRegStorageKey(campaignId));
+      return val ? Number(val) : null;
+    }
+
+    function setSavedSlotId(campaignId, slotId) {
+      if (slotId) {
+        localStorage.setItem(getRegStorageKey(campaignId), String(slotId));
+      } else {
+        localStorage.removeItem(getRegStorageKey(campaignId));
+      }
+    }
 
     function showMsg(text, type = 'info') {
       const el = document.getElementById('alertBox');
@@ -267,14 +284,72 @@
         document.getElementById('campaignDesc').innerHTML = `<b>Thời gian:</b> ${camp.start_date} đến ${camp.end_date} — <b>Mô tả:</b> ${camp.description}`;
       }
 
-      const slots = await (await fetch(`/api/slots/${campId}`)).json();
+      const [slots, regs] = await Promise.all([
+        fetch(`/api/slots/${campId}`).then(r => r.json()),
+        fetch(`/api/registrations/${campId}`).then(r => r.json()).catch(() => [])
+      ]);
+
+      // Đồng bộ ca đã đăng ký từ danh sách registrations của server (nếu có)
+      const myReg = Array.isArray(regs)
+        ? regs.find(r => (r.user_id == currentUser.id || r.username === currentUser.username) && r.status !== 'CANCELLED')
+        : null;
+
+      let registeredSlotId = getSavedSlotId(campId);
+      if (myReg && myReg.slot_id) {
+        registeredSlotId = Number(myReg.slot_id);
+        setSavedSlotId(campId, registeredSlotId);
+      } else if (Array.isArray(regs) && regs.length > 0 && !myReg) {
+        registeredSlotId = null;
+        setSavedSlotId(campId, null);
+      }
+
+      // Nếu ca lưu cục bộ hiện tại có registered_count = 0 (do server vừa reset DB), tự xóa trạng thái cũ
+      const matchedSlot = slots.find(s => s.id === registeredSlotId);
+      if (matchedSlot && matchedSlot.registered_count === 0) {
+        registeredSlotId = null;
+        setSavedSlotId(campId, null);
+      }
+
       document.getElementById('slotList').innerHTML = slots.map(s => {
         const remaining = s.max_capacity - s.registered_count;
         const isFull = remaining <= 0;
+        const isMySlot = registeredSlotId === s.id;
+        const hasRegisteredAny = registeredSlotId !== null;
+
+        let actionButtons = '';
+        if (isMySlot) {
+          actionButtons = `
+            <button class="btn btn-sm btn-success fw-bold" disabled>
+              ✓ Đã đăng ký
+            </button>
+          `;
+        } else if (hasRegisteredAny) {
+          actionButtons = `
+            <button class="btn btn-sm btn-secondary fw-bold" disabled>
+              Đã ĐK ca khác
+            </button>
+            <button class="btn btn-sm btn-outline-warning text-dark fw-bold" ${isFull ? 'disabled' : ''} onclick="rescheduleSlot(${s.id})">
+              ${isFull ? 'Hết ghế' : 'Đổi sang ca này'}
+            </button>
+          `;
+        } else {
+          actionButtons = `
+            <button class="btn btn-sm btn-primary fw-bold" ${isFull ? 'disabled' : ''} onclick="registerSlot(${s.id})">
+              ${isFull ? 'Hết ghế' : 'Đăng ký'}
+            </button>
+            <button class="btn btn-sm btn-outline-warning text-dark" ${isFull ? 'disabled' : ''} onclick="rescheduleSlot(${s.id})">
+              Đổi sang ca này
+            </button>
+          `;
+        }
+
         return `
-          <div class="d-flex flex-wrap justify-content-between align-items-center border rounded p-3 mb-2 bg-white gap-2">
+          <div class="d-flex flex-wrap justify-content-between align-items-center border rounded p-3 mb-2 ${isMySlot ? 'border-success bg-success bg-opacity-10' : 'bg-white'} gap-2">
             <div>
-              <div class="fw-bold">Ca ${s.start_time} – ${s.end_time}</div>
+              <div class="fw-bold">
+                Ca ${s.start_time} – ${s.end_time}
+                ${isMySlot ? '<span class="badge bg-success ms-1">Ca của bạn</span>' : ''}
+              </div>
               <small class="text-muted">
                 Tổng tiếp nhận: <b>${s.max_capacity}</b> |
                 Đã ĐK: <b>${s.registered_count}</b> |
@@ -282,12 +357,7 @@
               </small>
             </div>
             <div class="d-flex gap-2">
-              <button class="btn btn-sm btn-primary fw-bold" ${isFull ? 'disabled' : ''} onclick="registerSlot(${s.id})">
-                ${isFull ? 'Hết ghế' : 'Đăng ký'}
-              </button>
-              <button class="btn btn-sm btn-outline-warning text-dark" ${isFull ? 'disabled' : ''} onclick="rescheduleSlot(${s.id})">
-                Đổi sang ca này
-              </button>
+              ${actionButtons}
             </div>
           </div>
         `;
@@ -301,6 +371,9 @@
         body: JSON.stringify({ userId: currentUser.id, campaignId, slotId })
       });
       const data = await res.json();
+      if (data.success) {
+        setSavedSlotId(campaignId, slotId);
+      }
       showMsg(data.message, data.success ? 'success' : 'danger');
       loadSlots();
     }
@@ -312,6 +385,9 @@
         body: JSON.stringify({ userId: currentUser.id, campaignId, newSlotId })
       });
       const data = await res.json();
+      if (data.success) {
+        setSavedSlotId(campaignId, newSlotId);
+      }
       showMsg(data.message, data.success ? 'success' : 'danger');
       loadSlots();
     }
