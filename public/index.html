@@ -94,6 +94,9 @@
         <div class="card-body">
           <div id="campaignDesc" class="alert alert-light border small mb-3"></div>
           <div id="slotList"></div>
+          <div class="text-end mt-3 pt-2 border-top">
+            <button class="btn btn-outline-danger btn-sm" onclick="cancelReg()">Hủy lịch đăng ký chiến dịch này (+1 ghế trống)</button>
+          </div>
         </div>
       </div>
 
@@ -387,6 +390,20 @@
       const data = await res.json();
       if (data.success) {
         setSavedSlotId(campaignId, newSlotId);
+      }
+      showMsg(data.message, data.success ? 'success' : 'danger');
+      loadSlots();
+    }
+
+    async function cancelReg() {
+      const campaignId = Number(document.getElementById('campaignSelect').value || 1);
+      const res = await fetch('/api/cancel', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: currentUser.id, campaignId })
+      });
+      const data = await res.json();
+      if (data.success) {
+        setSavedSlotId(campaignId, null);
       }
       showMsg(data.message, data.success ? 'success' : 'danger');
       loadSlots();
